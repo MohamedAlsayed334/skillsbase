@@ -1,0 +1,11 @@
+# Engineering Workflow
+# Install a full engineering setup in one shot.
+
+name: Engineering Workflow
+description: Delegation skills, Matt's engineering skills, Vercel agent skills, and my custom skills.
+
+sources:
+  - amElnagdy/delegate-skills
+  - mattpocock/skills
+  - vercel-labs/agent-skills
+  - MohamedAlsayed334/skillsbase

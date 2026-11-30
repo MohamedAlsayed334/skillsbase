@@ -1,0 +1,9 @@
+# Skills installed on every machine (one source per line).
+# Format: owner/repo                 -> install all skills in that repo
+#         owner/repo # skill1,skill2 -> install only these skills
+# Comments start with #. Sources are installed globally via `npx skills add ... -g`.
+
+amElnagdy/delegate-skills
+mattpocock/skills
+vercel-labs/agent-skills
+MohamedAlsayed334/skillsbase

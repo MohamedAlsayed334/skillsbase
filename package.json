@@ -1,0 +1,44 @@
+{
+  "name": "skillsbase",
+  "version": "0.1.0",
+  "description": "Portable skill collection for coding agents — install custom skills, curated sources, and workflow bundles on any machine with one interactive command.",
+  "keywords": [
+    "skills",
+    "coding-agents",
+    "cli",
+    "installer",
+    "agent-skills",
+    "ai-agents"
+  ],
+  "type": "module",
+  "bin": {
+    "skillsbase": "scripts/install.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node scripts/install.mjs",
+    "publish:cli": "sh ./scripts/publish.sh"
+  },
+  "files": [
+    "scripts/install.mjs",
+    "install.sh",
+    "manifests/skills.txt",
+    "manifests/try-skills.txt",
+    "workflows",
+    "skills",
+    "snippets",
+    "README.md"
+  ],
+  "license": "MIT",
+  "author": "Mohamed Alsayed",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MohamedAlsayed334/skillsbase.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MohamedAlsayed334/skillsbase/issues"
+  },
+  "homepage": "https://github.com/MohamedAlsayed334/skillsbase#readme"
+}

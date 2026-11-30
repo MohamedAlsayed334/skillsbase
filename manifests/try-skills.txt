@@ -1,0 +1,15 @@
+# Candidates to try. Installed only with `--try`.
+# Promote one by moving its line into skills.txt.
+# `cmd:` lines are shell commands run as-is; other lines are skill sources.
+
+# caveman — shorter answers, smaller tool output
+JuliusBrussee/caveman
+
+# graphify — turn a codebase into a queryable knowledge graph (then run /graphify)
+cmd: uv tool install graphifyy && graphify install
+
+# GSD — Git. Ship. Done. (then run /gsd-new-project or /gsd-onboard)
+cmd: npx --yes @opengsd/gsd-core@latest
+
+# everything claude code (ECC) — skills, instincts, memory, security
+cmd: npx --yes ecc-universal@latest setup

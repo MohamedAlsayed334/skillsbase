@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tgz
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+.npmrc
+
+# Editor / OS files
+.DS_Store
+.idea/
+.vscode/
+
+# Tooling metadata
+.freebuff/
+*.log

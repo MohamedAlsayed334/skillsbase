@@ -182,41 +182,110 @@ function loadWorkflows() {
     .filter((w) => w.sources.length > 0);
 }
 
+function loadSnippets() {
+  const snippetsDir = join(ROOT, 'snippets');
+  if (!existsSync(snippetsDir)) return [];
+  return readdirSync(snippetsDir, { withFileTypes: true })
+    .filter((f) => f.isFile() && f.name.endsWith('.md'))
+    .map((f) => {
+      const raw = readFileSync(join(snippetsDir, f.name), 'utf8');
+      const titleMatch = raw.match(/^#\s+(.+)$/m);
+      const sepIndex = raw.indexOf('\n---');
+      const body = (sepIndex !== -1 ? raw.slice(sepIndex + 4) : raw).trim();
+      return {
+        file: f.name,
+        name: f.name.replace(/\.md$/, ''),
+        title: titleMatch ? titleMatch[1].trim() : f.name,
+        body,
+      };
+    })
+    .filter((s) => s.body.length > 0);
+}
+
 // ── Interactive UI components ────────────────────────────────────────────────
 
-function checkboxMenu(title, items) {
+function truncate(text, maxLen) {
+  if (maxLen <= 0) return '';
+  if (text.length <= maxLen) return text;
+  return maxLen <= 1 ? text.slice(0, maxLen) : `${text.slice(0, maxLen - 1)}…`;
+}
+
+function interactiveMenu({ title, hint, items, multi = false }) {
   return new Promise((done) => {
-    if (!items.length) { done([]); return; }
+    if (!items.length) { done(multi ? [] : null); return; }
     let cursor = 0;
+    let scrollOffset = 0;
+    let lastLines = 0;
     const write = (text) => process.stdout.write(text);
+
     const render = (first) => {
-      if (!first) write(`\x1b[${items.length + 2}A`);
+      const cols = Math.max(30, (process.stdout.columns || 80) - 1);
+      const rows = process.stdout.rows || 24;
+      const maxVisible = Math.max(4, Math.min(items.length, rows - 5));
+
+      if (cursor < scrollOffset) scrollOffset = cursor;
+      else if (cursor >= scrollOffset + maxVisible) scrollOffset = cursor - maxVisible + 1;
+
+      const visible = items.slice(scrollOffset, scrollOffset + maxVisible);
+      const hasAbove = scrollOffset > 0;
+      const hasBelow = scrollOffset + maxVisible < items.length;
+
+      if (!first && lastLines > 0) write(`\x1b[${lastLines}A\r`);
       write('\x1b[?25l');
-      write(`\n${bold(title)} ${dim('(↑↓ move, space toggle, a toggle all, enter confirm)')}\n`);
-      items.forEach((item, i) => {
-        const mark = item.selected ? green('●') : dim('○');
-        const pointer = i === cursor ? cyan('❯') : ' ';
-        const extra = item.tag ? ` ${dim(item.tag)}` : '';
-        write(`${pointer} ${mark} ${item.label}${extra}\n`);
+
+      const lines = [];
+      const countText = multi ? ` (${items.filter((i) => i.selected).length} selected)` : '';
+      const titleWithCount = `${title}${countText}`;
+      const headerText = truncate(`${titleWithCount} ${hint}`, cols);
+      const titlePart = titleWithCount.slice(0, cols);
+      const hintPart = headerText.slice(titlePart.length);
+      lines.push('');
+      lines.push(`${bold(titlePart)}${dim(hintPart)}`);
+
+      if (hasAbove) lines.push(dim(`  ↑ ${scrollOffset} more above`));
+
+      visible.forEach((item, idx) => {
+        const i = scrollOffset + idx;
+        const isCurrent = i === cursor;
+        const pointer = isCurrent ? cyan('❯') : ' ';
+        const mark = multi
+          ? (item.selected ? green('●') : dim('○'))
+          : (isCurrent ? green('●') : dim('○'));
+        // Prefix is "❯ ● " = 4 visible columns
+        const remaining = cols - 4;
+        const rawLabel = String(item.label ?? '');
+        const rawExtra = multi
+          ? (item.tag ? ` ${item.tag}` : '')
+          : (item.description ? ` — ${item.description}` : '');
+        const labelPart = truncate(rawLabel, remaining);
+        const extraPart = truncate(rawExtra, Math.max(0, remaining - labelPart.length));
+        lines.push(`${pointer} ${mark} ${labelPart}${dim(extraPart)}`);
       });
-      write('\x1b[?25h');
+
+      if (hasBelow) lines.push(dim(`  ↓ ${items.length - scrollOffset - maxVisible} more below`));
+
+      for (const line of lines) write(`\x1b[2K${line}\n`);
+      write('\x1b[J\x1b[?25h');
+      lastLines = lines.length;
     };
+
     const cleanup = () => {
       process.stdin.removeListener('keypress', onKey);
       if (process.stdin.isTTY) process.stdin.setRawMode(false);
       process.stdin.pause();
     };
+
     const onKey = (_str, key) => {
       if (!key) return;
       if (key.name === 'up') cursor = (cursor - 1 + items.length) % items.length;
       else if (key.name === 'down') cursor = (cursor + 1) % items.length;
-      else if (key.name === 'space') items[cursor].selected = !items[cursor].selected;
-      else if (key.name === 'a') {
+      else if (multi && key.name === 'space') items[cursor].selected = !items[cursor].selected;
+      else if (multi && key.name === 'a') {
         const selectAll = items.some((item) => !item.selected);
         items.forEach((item) => { item.selected = selectAll; });
       } else if (key.name === 'return' || key.name === 'enter') {
         cleanup();
-        done(items.filter((item) => item.selected));
+        done(multi ? items.filter((item) => item.selected) : items[cursor]);
         return;
       } else if (key.name === 'escape' || (key.ctrl && key.name === 'c')) {
         cleanup();
@@ -224,6 +293,7 @@ function checkboxMenu(title, items) {
       }
       render(false);
     };
+
     emitKeypressEvents(process.stdin);
     if (process.stdin.isTTY) process.stdin.setRawMode(true);
     process.stdin.resume();
@@ -232,47 +302,21 @@ function checkboxMenu(title, items) {
   });
 }
 
+function checkboxMenu(title, items) {
+  return interactiveMenu({
+    title,
+    hint: '(↑↓ move, space toggle, a toggle all, enter confirm)',
+    items,
+    multi: true,
+  });
+}
+
 function radioMenu(title, items) {
-  return new Promise((done) => {
-    if (!items.length) { done(null); return; }
-    let cursor = 0;
-    const write = (text) => process.stdout.write(text);
-    const render = (first) => {
-      if (!first) write(`\x1b[${items.length + 2}A`);
-      write('\x1b[?25l');
-      write(`\n${bold(title)} ${dim('(↑↓ move, enter select)')}\n`);
-      items.forEach((item, i) => {
-        const pointer = i === cursor ? cyan('❯') : ' ';
-        const mark = i === cursor ? green('●') : dim('○');
-        const extra = item.description ? ` ${dim('— ' + item.description)}` : '';
-        write(`${pointer} ${mark} ${item.label}${extra}\n`);
-      });
-      write('\x1b[?25h');
-    };
-    const cleanup = () => {
-      process.stdin.removeListener('keypress', onKey);
-      if (process.stdin.isTTY) process.stdin.setRawMode(false);
-      process.stdin.pause();
-    };
-    const onKey = (_str, key) => {
-      if (!key) return;
-      if (key.name === 'up') cursor = (cursor - 1 + items.length) % items.length;
-      else if (key.name === 'down') cursor = (cursor + 1) % items.length;
-      else if (key.name === 'return' || key.name === 'enter') {
-        cleanup();
-        done(items[cursor]);
-        return;
-      } else if (key.name === 'escape' || (key.ctrl && key.name === 'c')) {
-        cleanup();
-        process.exit(130);
-      }
-      render(false);
-    };
-    emitKeypressEvents(process.stdin);
-    if (process.stdin.isTTY) process.stdin.setRawMode(true);
-    process.stdin.resume();
-    process.stdin.on('keypress', onKey);
-    render(true);
+  return interactiveMenu({
+    title,
+    hint: '(↑↓ move, enter select)',
+    items,
+    multi: false,
   });
 }
 
@@ -483,6 +527,61 @@ async function flowTrySkills(detected, offline, dryRun) {
   if (failed) process.exitCode = 1;
 }
 
+async function flowSnippets(dryRun) {
+  const snippets = loadSnippets();
+  if (!snippets.length) {
+    console.log(yellow('\nNo snippets found in snippets/ folder.'));
+    return;
+  }
+
+  const items = snippets.map((s) => ({
+    label: s.name.padEnd(26),
+    tag: s.title,
+    selected: true,
+    snippet: s,
+  }));
+
+  const selected = await checkboxMenu('Select snippets:', items);
+  if (!selected.length) { console.log(dim('Nothing selected.')); return; }
+
+  const target = await radioMenu('How would you like to use them?', [
+    { label: 'Append to ./AGENTS.md', description: 'in current directory', value: 'append' },
+    { label: 'Print to terminal', description: 'for copy-paste', value: 'print' },
+  ]);
+
+  if (target.value === 'print') {
+    for (const { snippet } of selected) {
+      console.log(`\n${bold(`── ${snippet.file} ──`)}\n\n${snippet.body}`);
+    }
+    return;
+  }
+
+  const agentsPath = resolve(process.cwd(), 'AGENTS.md');
+  const existing = existsSync(agentsPath) ? readFileSync(agentsPath, 'utf8') : '';
+  const toAppend = [];
+
+  for (const { snippet } of selected) {
+    const firstHeading = snippet.body.match(/^#{1,3}\s+.+$/m)?.[0];
+    if (firstHeading && existing.includes(firstHeading)) {
+      console.log(yellow(`  ↷ Skipped ${snippet.file} (already in AGENTS.md)`));
+      continue;
+    }
+    toAppend.push(snippet);
+  }
+
+  if (!toAppend.length) return;
+
+  if (dryRun) {
+    console.log(dim(`\n[dry-run] Would append ${toAppend.map((s) => s.file).join(', ')} to ${agentsPath}`));
+    return;
+  }
+
+  const separator = existing && !existing.endsWith('\n\n') ? (existing.endsWith('\n') ? '\n' : '\n\n') : '';
+  const addition = toAppend.map((s) => s.body).join('\n\n') + '\n';
+  writeFileSync(agentsPath, existing + separator + addition, 'utf8');
+  console.log(green(`\n✓ Added ${toAppend.length} snippet(s) to ${agentsPath}`));
+}
+
 // ── CLI args (kept for scripting / CI use) ───────────────────────────────────
 
 function parseArgs(argv) {
@@ -563,6 +662,11 @@ async function main() {
     const workflows = loadWorkflows();
     for (const w of workflows) console.log(`  ${w.name} ${dim(`(${w.sources.length} sources)`)}`);
     console.log(dim(`  ${workflows.length} workflow bundles`));
+
+    console.log(bold('\n── snippets/ ──'));
+    const snippets = loadSnippets();
+    for (const s of snippets) console.log(`  ${s.name}${s.title ? dim(` — ${s.title}`) : ''}`);
+    console.log(dim(`  ${snippets.length} snippets`));
     return;
   }
 
@@ -573,11 +677,14 @@ async function main() {
     return;
   }
 
+  const titleLine = `skillsbase v${VERSION}`;
+  const subLine = 'Your portable skill collection';
+  const boxWidth = Math.max(titleLine.length, subLine.length) + 4;
   console.log(`
-${bold('╭──────────────────────────────────────╮')}
-${bold('│')}  ${cyan('skillsbase')} v${VERSION}                  ${bold('│')}
-${bold('│')}  ${dim('Your portable skill collection')}       ${bold('│')}
-${bold('╰──────────────────────────────────────╯')}
+${bold(`╭${'─'.repeat(boxWidth)}╮`)}
+${bold('│')}  ${cyan('skillsbase')} v${VERSION}${' '.repeat(boxWidth - 2 - titleLine.length)}${bold('│')}
+${bold('│')}  ${dim(subLine)}${' '.repeat(boxWidth - 2 - subLine.length)}${bold('│')}
+${bold(`╰${'─'.repeat(boxWidth)}╯`)}
 `);
 
   const detected = detectAgents();
@@ -588,6 +695,7 @@ ${bold('╰───────────────────────
     { label: 'Install curated collections', description: 'from manifests/skills.txt', value: 'curated' },
     { label: 'Install a workflow bundle', description: 'preset combos from workflows/', value: 'workflows' },
     { label: 'Try experimental skills', description: 'from manifests/try-skills.txt', value: 'try' },
+    { label: 'Install AGENTS.md snippets', description: 'from snippets/ folder', value: 'snippets' },
   ]);
 
   switch (mainChoice.value) {
@@ -603,9 +711,10 @@ ${bold('╰───────────────────────
     case 'try':
       await flowTrySkills(detected, opts.offline, opts.dryRun);
       break;
+    case 'snippets':
+      await flowSnippets(opts.dryRun);
+      break;
   }
-
-  console.log(dim('\nSnippets are copy-paste only (see snippets/).'));
 }
 
 main().catch((error) => {
